@@ -252,7 +252,9 @@ label.fld input,label.fld textarea,.dlg textarea{border:1.5px solid var(--line);
 .qc[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .imgpick{display:flex;gap:12px;align-items:center}
 .imgpick .pv{width:72px;height:72px;border-radius:16px;background:var(--bg);overflow:hidden;flex:none;display:grid;place-items:center;color:var(--muted);font-size:12px;border:1.5px dashed var(--line)}
+.imgpick .pv{position:relative}
 .imgpick .pv img{width:100%;height:100%;object-fit:cover}
+.pvn{position:absolute;right:4px;bottom:4px;background:var(--ink);color:var(--paper);border-radius:999px;padding:0 7px;font-size:12px;font-family:var(--f-num)}
 .actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 
 .dimg{aspect-ratio:16/9;max-width:100%;border-radius:18px;overflow:hidden;background:var(--ks)}
@@ -299,8 +301,9 @@ label.fld input,label.fld textarea,.dlg textarea{border:1.5px solid var(--line);
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><div class="seal" aria-hidden="true">回本</div><h1>回本打卡簿<small>每用一次，就更值一点</small><small class="ver">App 更新于 2026/11/17 15:28</small></h1></div>
+    <div class="brand"><div class="seal" aria-hidden="true">回本</div><h1>回本打卡簿<small>每用一次，就更值一点</small><small class="ver">App 更新于 2026/12/21 19:40</small></h1></div>
     <div class="top-actions">
+      <button class="btn" id="batchBtn">用模板批量记</button>
       <button class="btn pink" id="addBtn">＋ 记一件</button>
     </div>
   </header>
@@ -330,8 +333,12 @@ label.fld input,label.fld textarea,.dlg textarea{border:1.5px solid var(--line);
 <dialog id="formDlg">
   <form class="f dlg" id="itemForm" method="dialog">
     <div class="dhead"><h3 id="formTitle">记一件新东西</h3><button type="button" class="x" data-close aria-label="关闭">×</button></div>
+    <div id="tplBox" class="subbox" hidden style="margin-top:0">
+      <div class="fldlbl">选一个存好的模板，或者直接在下面填一个新的</div>
+      <div class="quick" id="tplChips"></div>
+    </div>
     <label class="chk" style="font-size:14px;color:var(--ink)"><input type="checkbox" id="f-gift"> 这是别人送的</label>
-    <label class="fld">名称<input id="f-name" required maxlength="60" placeholder="比如：降噪耳机"></label>
+    <label class="fld"><span id="lblName">名称</span><input id="f-name" required maxlength="60" placeholder="比如：降噪耳机"></label>
     <div class="row2">
       <label class="fld"><span id="lblPrice">总价</span><input id="f-price" type="number" inputmode="decimal" min="0" step="0.01" required placeholder="0.00"></label>
       <label class="fld"><span id="lblDate">购买日期（选填）</span><input id="f-date" type="date"></label>
@@ -402,6 +409,7 @@ label.fld input,label.fld textarea,.dlg textarea{border:1.5px solid var(--line);
         <button type="button" class="btn small" id="f-imgclear" hidden style="align-self:flex-start">移除图片</button>
       </div>
     </div>
+    <label class="chk" id="saveTplWrap" hidden style="font-size:14px;color:var(--ink)"><input type="checkbox" id="f-savetpl" checked> 把这些设置存成模板，下次直接选</label>
     <label class="fld">备注<textarea id="f-note" rows="2" maxlength="500" placeholder="规格、颜色、保质期…"></textarea></label>
     <div class="actions"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn pink" id="f-save">保存</button></div>
   </form>
@@ -421,7 +429,7 @@ const PLACE_PRESET=["抖音","小红书","淘宝","亚马逊"];
 const SRC_PLATS=["小红书","抖音","B站","朋友推荐","自己填"];
 const NAMED={"小红书":"小红书博主名字","抖音":"抖音博主名字","B站":"B站 UP 主名字","朋友推荐":"哪个朋友","自己填":"来源（比如：自己发现、杂志、直播间）"};
 const LS_OLD="huiben.items.v1", LS_PREFS="huiben.prefs", LS_PAGE="huiben.page";
-const S={page:"mine",stopDate:"",prefs:{fav:{}},srcPlat:"",favManage:false,raw:[],items:[],filter:"all",cur:"¥",openId:null,editId:null,ready:false,img:null,imgCleared:false,panel:null,arcDel:null,drafts:{},pendingImport:null,exConfirm:false};
+const S={batch:false,files:[],tplManage:false,page:"mine",stopDate:"",prefs:{fav:{}},srcPlat:"",favManage:false,raw:[],items:[],filter:"all",cur:"¥",openId:null,editId:null,ready:false,img:null,imgCleared:false,panel:null,arcDel:null,drafts:{},pendingImport:null,exConfirm:false};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/-/g,"").slice(0,16);
@@ -504,7 +512,7 @@ async function useLocal(msg){
     if(old.length&&!S.raw.length){for(const o of old)await IDB.put(o);S.raw=old;try{localStorage.removeItem(LS_OLD)}catch(_){}}
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   }catch(e){idb=null;try{S.raw=JSON.parse(localStorage.getItem(LS_OLD)||"[]")}catch(_){S.raw=[]}}
-  try{const pf=JSON.parse(localStorage.getItem(LS_PREFS)||"null");if(pf&&pf.fav)S.prefs=pf}catch(_){}
+  try{const pf=JSON.parse(localStorage.getItem(LS_PREFS)||"null");if(pf)S.prefs={fav:pf.fav||{},templates:Array.isArray(pf.templates)?pf.templates:[]}}catch(_){}
   if(msg){$("#banner").textContent=msg;$("#banner").hidden=false}
   $("#whereData").textContent="数据只保存在这台设备上，不会上传。换手机、清理 Safari 或删掉桌面图标之前，记得先导出备份。";
   if("setAppBadge" in navigator&&window.Notification&&Notification.permission!=="granted")$("#badgeRow").hidden=false;
@@ -521,7 +529,7 @@ async function boot(){
     err=>{toast("同步出错："+(err&&err.message||"请刷新页面"))});
   c.use("assets").then(a=>{assets=a}).catch(()=>{});
   prefDoc=db.doc("prefs/main");
-  prefDoc.onSnapshot(sn=>{const d=sn.exists?sn.data():null;S.prefs={fav:(d&&d.fav)?JSON.parse(JSON.stringify(d.fav)):{}};if($("#formDlg").open)paintFav()},()=>{});
+  prefDoc.onSnapshot(sn=>{const d=sn.exists?sn.data():null;S.prefs={fav:(d&&d.fav)?JSON.parse(JSON.stringify(d.fav)):{},templates:(d&&Array.isArray(d.templates))?JSON.parse(JSON.stringify(d.templates)):[]};if($("#formDlg").open){paintFav();paintTpl()}},()=>{});
 }
 boot();
 if(!window.claude&&"serviceWorker" in navigator&&location.protocol==="https:"&&!/claude/i.test(location.hostname)){
@@ -856,6 +864,10 @@ document.addEventListener("click",async e=>{
   if(ds.favdel!==undefined){const pl=S.srcPlat;S.prefs.fav[pl]=favList(pl).filter(x=>x!==ds.favdel);paintFav();await savePrefs();return}
   if(ds.f){S.filter=ds.f;S.arcDel=null;render();return}
   if(b.hasAttribute("data-add")||b.id==="addBtn"){openForm(null);return}
+  if(b.id==="batchBtn"){openForm(null,true);return}
+  if(ds.tpl!==undefined){const t=tplList()[+ds.tpl];if(t)applyTpl(t);if(S.files.length)$("#f-imginfo").textContent=batchInfo();return}
+  if(b.hasAttribute("data-tplmanage")){S.tplManage=!S.tplManage;paintTpl();return}
+  if(ds.tpldel!==undefined){const l=tplList().slice();l.splice(+ds.tpldel,1);S.prefs.templates=l;paintTpl();await savePrefs();return}
   if(b.hasAttribute("data-importbtn")){$("#importFile").click();return}
   if(ds.punch){punch(ds.punch);return}
   if(ds.endcard){openDetail(ds.endcard,"finish");return}
@@ -915,7 +927,7 @@ function syncForm(){
   $("#qF").hidden=!(need==="free"&&cost==="finish");
   $("#qS").hidden=need!=="sched";
   $("#giverWrap").hidden=!gift;$("#placeWrap").hidden=gift;$("#srcWrap").hidden=gift;
-  $("#lblPrice").textContent=gift?"价值（估个大概）":"总价";$("#lblDate").textContent=gift?"收到日期（选填）":"购买日期（选填）";
+  $("#lblPrice").textContent=(gift?"价值（估个大概）":"总价")+(S.batch?" · 每件":"");$("#lblDate").textContent=gift?"收到日期（选填）":"购买日期（选填）";
   const f=val("freq");$("#dRow").hidden=f!=="day";$("#wdRow").hidden=f!=="week";$("#mRow").hidden=f!=="month";$("#cRow").hidden=f!=="custom";
   const p=norm(formItem()),k=kindOf(p);
   const kp=$("#kindPrev");kp.className="kindprev k-"+k;
@@ -967,7 +979,7 @@ async function savePrefs(){
   try{
     if(prefDoc)await prefDoc.set(S.prefs);
     else localStorage.setItem(LS_PREFS,JSON.stringify(S.prefs));
-  }catch(_){toast("常用博主没保存上，请再试一次")}
+  }catch(_){toast("设置没保存上，请再试一次")}
 }
 function composeSrc(){
   const pl=S.srcPlat;
@@ -987,7 +999,8 @@ function loadSrc(it){
   else{S.srcPlat="自己填";$("#f-srcname").value=r}
 }
 function setPreview(src,info){$("#f-pv").innerHTML=src?`<img src="${esc(src)}" alt="">`:"无图片";$("#f-imgclear").hidden=!src;$("#f-imginfo").textContent=info||"图片会自动压缩后再保存"}
-function openForm(it){
+function openForm(it,batch){
+  S.batch=!!batch&&!it;S.files=[];S.tplManage=false;
   S.editId=it?it.id:null;S.img=null;S.imgCleared=false;form.reset();
   $("#formTitle").textContent=it?"编辑":"记一件新东西";
   $("#f-name").value=it?it.name:"";$("#f-price").value=it?it.price:"";
@@ -1001,8 +1014,48 @@ function openForm(it){
     else if(it.sched==="week"){setRadio("freq","week");form.querySelectorAll('input[name="wd"]').forEach(x=>x.checked=it.weekDays.includes(+x.value))}
     else if(it.sched==="month"){if(it.monthEvery>1){setRadio("freq","custom");$("#f-ce").value=it.monthEvery;$("#f-ct").value=it.monthTimes}else{setRadio("freq","month");$("#f-mt").value=it.monthTimes}}
   }
-  $("#formTitle").textContent=it?"编辑":(S.page==="gift"?"记一件礼物":"记一件新东西");
-  syncForm();paintChips();paintGiver();setPreview(it?imgSrc(it):"");$("#formDlg").showModal();
+  $("#formTitle").textContent=it?"编辑":S.batch?"用模板批量记":(S.page==="gift"?"记一件礼物":"记一件新东西");
+  $("#tplBox").hidden=!S.batch;$("#saveTplWrap").hidden=!S.batch;
+  $("#lblName").textContent=S.batch?"模板名字（会自动编号：食物1、食物2…）":"名称";
+  $("#f-name").placeholder=S.batch?"比如：食物":"比如：降噪耳机";
+  const fi=$("#f-img");if(S.batch)fi.setAttribute("multiple","");else fi.removeAttribute("multiple");
+  syncForm();paintChips();paintGiver();paintTpl();setPreview(it?imgSrc(it):"",S.batch?"可以一次选好几张，每张生成一条记录":"");$("#formDlg").showModal();
+}
+/* ---------- 模板 ---------- */
+const tplList=()=>Array.isArray(S.prefs.templates)?S.prefs.templates:[];
+function paintTpl(){
+  if(!S.batch)return;const cur=$("#f-name").value.trim(),list=tplList();
+  let h;
+  if(S.tplManage)h=list.map((t,i)=>`<button type="button" class="qc fav del" data-tpldel="${i}">${esc(t.name)} ×</button>`).join("")+`<button type="button" class="qc" data-tplmanage>完成</button>`;
+  else{h=list.map((t,i)=>`<button type="button" class="qc fav" data-tpl="${i}" aria-pressed="${cur===t.name}">★ ${esc(t.name)}</button>`).join("");
+    h+=list.length?`<button type="button" class="qc" data-tplmanage>管理模板</button>`:`<span class="hint">还没有模板。填好下面的设置，保存时会自动存成模板。</span>`}
+  $("#tplChips").innerHTML=h;
+}
+function tplFromForm(){
+  const gift=$("#f-gift").checked;
+  return{name:$("#f-name").value.trim(),price:parseFloat($("#f-price").value)||0,...formItem(),gift,
+    giver:gift?$("#f-giver").value.trim():"",place:gift?"":$("#f-place").value.trim(),
+    ...(gift?{recPlatform:"",recName:"",recSource:""}:composeSrc()),note:$("#f-note").value.trim()};
+}
+function applyTpl(t){
+  const it=norm({...t});
+  $("#f-name").value=t.name||"";$("#f-price").value=t.price??"";
+  $("#f-gift").checked=!!t.gift;$("#f-giver").value=t.giver||"";$("#f-place").value=t.place||"";$("#f-note").value=t.note||"";
+  loadSrc(it);
+  form.querySelectorAll('input[name="wd"]').forEach(x=>x.checked=false);
+  if(it.cost!=="time")setRadio("cost",it.cost);setRadio("need",it.cost==="time"?"time":scheduled(it)?"sched":"free");setRadio("ftrack",it.sched==="none"?"none":"free");
+  if(it.sched==="day"){setRadio("freq","day");$("#f-dt").value=it.dayTimes}
+  else if(it.sched==="week"){setRadio("freq","week");form.querySelectorAll('input[name="wd"]').forEach(x=>x.checked=it.weekDays.includes(+x.value))}
+  else if(it.sched==="month"){if(it.monthEvery>1){setRadio("freq","custom");$("#f-ce").value=it.monthEvery;$("#f-ct").value=it.monthTimes}else{setRadio("freq","month");$("#f-mt").value=it.monthTimes}}
+  syncForm();paintChips();paintGiver();paintTpl();
+}
+function nextNo(prefix){
+  const re=new RegExp("^"+prefix.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*(\\d+)$");let mx=0;
+  S.items.forEach(i=>{const m=re.exec(i.name||"");if(m)mx=Math.max(mx,+m[1])});return mx+1;
+}
+function batchInfo(){
+  const n=S.files.length,prefix=$("#f-name").value.trim()||"模板名字",st=nextNo(prefix);
+  return n?`已选 ${n} 张，会生成 ${prefix}${st}${n>1?` – ${prefix}${st+n-1}`:""}`:"可以一次选好几张，每张生成一条记录";
 }
 /* 图片压缩：云端长边 ≤1200px、≤450KB；本机 ≤1000px、≤300KB，超了就继续降尺寸和画质 */
 function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const i=new Image();i.onload=()=>res({img:i,u});i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("decode"))};i.src=u})}
@@ -1028,13 +1081,44 @@ async function shrink(file){
     return{blob,dataUrl,preview:dataUrl||URL.createObjectURL(blob),info:`已压缩：${(file.size/1024/1024).toFixed(1)}MB → ${Math.max(1,Math.round(blob.size/1024))}KB`};
   }finally{URL.revokeObjectURL(u)}
 }
-$("#f-img").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;
+$("#f-name").addEventListener("input",()=>{if(S.batch){paintTpl();if(S.files.length)$("#f-imginfo").textContent=batchInfo()}});
+$("#f-img").addEventListener("change",async e=>{
+  if(S.batch){S.files=[...e.target.files].slice(0,50);
+    if(!S.files.length){setPreview("",batchInfo());return}
+    const u=URL.createObjectURL(S.files[0]);$("#f-pv").innerHTML=`<img src="${u}" alt="">${S.files.length>1?`<span class="pvn">×${S.files.length}</span>`:""}`;
+    $("#f-imgclear").hidden=false;$("#f-imginfo").textContent=batchInfo();return}
+  const f=e.target.files[0];if(!f)return;
   $("#f-imginfo").textContent="正在压缩…";
   try{S.img=await shrink(f);S.imgCleared=false;setPreview(S.img.preview,S.img.info)}
   catch(_){S.img=null;e.target.value="";setPreview("","这张图读不出来。可以截个图，或在相册里存成 JPG 再传")}});
-$("#f-imgclear").addEventListener("click",()=>{S.img=null;S.imgCleared=true;$("#f-img").value="";setPreview("")});
+$("#f-imgclear").addEventListener("click",()=>{S.files=[];S.img=null;S.imgCleared=true;$("#f-img").value="";setPreview("")});
+async function saveBatch(){
+  const t=tplFromForm();
+  if(!t.name){toast("请填写模板名字");return}
+  if(!(parseFloat($("#f-price").value)>=0)){toast("请填写每件价格");return}
+  if(!S.files.length){toast("请先选照片，每张照片生成一条记录");return}
+  const dv=$("#f-date").value,ev=$("#f-exp").value,btn=$("#f-save");btn.disabled=true;
+  if($("#f-savetpl").checked){const list=tplList().filter(x=>x.name!==t.name);list.push(t);S.prefs.templates=list;await savePrefs()}
+  let no=nextNo(t.name),ok=0,fail=0;const total=S.files.length,base=Date.now();
+  try{
+    for(const f of S.files){
+      btn.textContent=`保存中 ${ok+fail+1}/${total}…`;
+      try{
+        const img=await shrink(f);
+        const item={...t,id:uid(),name:`${t.name}${no}`,boughtAt:dv?new Date(dv+"T12:00:00").getTime():null,expireAt:ev?new Date(ev+"T12:00:00").getTime():null,
+          checkins:[],status:"active",createdAt:base+(total-ok-fail),imageId:null,imageData:null};
+        if(mode==="cloud"&&assets){const up=await assets.upload(img.blob);item.imageId=up.id}else item.imageData=img.dataUrl;
+        await store.put(item);ok++;no++;
+      }catch(_){fail++}
+    }
+    $("#formDlg").close();
+    if(t.gift!==(S.page==="gift")){S.page=t.gift?"gift":"mine";try{localStorage.setItem(LS_PAGE,S.page)}catch(_){}render()}
+    toast(`已生成 ${ok} 条「${t.name}」记录${fail?`，${fail} 张图片读不出来`:""}`);
+  }finally{btn.disabled=false;btn.textContent="保存"}
+}
 form.addEventListener("submit",async e=>{
   e.preventDefault();
+  if(S.batch){await saveBatch();return}
   const name=$("#f-name").value.trim(),price=parseFloat($("#f-price").value);
   if(!name||!(price>=0)){toast("请填写名称和总价");return}
   const old=S.items.find(x=>x.id===S.editId);
@@ -1080,7 +1164,7 @@ async function buildExport(withImages){
     if(!withImages)delete o.imageData;
     items.push(o);
   }
-  return{app:"回本打卡簿",version:4,exportedAt:new Date().toISOString(),count:items.length,favorites:S.prefs.fav||{},items};
+  return{app:"回本打卡簿",version:4,exportedAt:new Date().toISOString(),count:items.length,favorites:S.prefs.fav||{},templates:tplList(),items};
 }
 function showDump(text,msg){const t=$("#dumpOut");t.value=text;t.hidden=false;t.focus();t.select();if(msg)toast(msg)}
 $("#exportBtn").addEventListener("click",async()=>{
@@ -1114,7 +1198,7 @@ $("#importFile").addEventListener("change",async e=>{
     if(!Array.isArray(arr))throw new Error("格式不对");
     const items=arr.filter(x=>x&&typeof x==="object"&&x.name).map(x=>({...x,id:String(x.id||uid()).replace(/[^A-Za-z0-9_\-]/g,"").slice(0,40)||uid()}));
     const same=items.filter(x=>S.items.some(i=>i.id===x.id)).length;
-    S.pendingImport=items;S.pendingFav=(j&&j.favorites&&typeof j.favorites==="object")?j.favorites:null;p.hidden=false;
+    S.pendingImport=items;S.pendingFav=(j&&j.favorites&&typeof j.favorites==="object")?j.favorites:null;S.pendingTpl=(j&&Array.isArray(j.templates))?j.templates:null;p.hidden=false;
     p.innerHTML=`<div>文件里有 <b>${items.length}</b> 件记录${same?`，其中 ${same} 件和现有记录是同一件，会被文件里的版本覆盖`:""}。其他现有记录不受影响。</div>
       <div class="actions"><button class="btn small" id="impNo">取消</button><button class="btn small pink" id="impYes">确认导入</button></div>`;
     $("#impNo").onclick=()=>{S.pendingImport=null;p.hidden=true};
@@ -1135,12 +1219,14 @@ async function doImport(){
     }catch(_){fail++}
   }
   if(S.pendingFav){const f=S.prefs.fav||{};for(const [k,v] of Object.entries(S.pendingFav)){if(Array.isArray(v))f[k]=[...new Set([...(f[k]||[]),...v.map(String)])]}S.prefs.fav=f;S.pendingFav=null;await savePrefs()}
+  if(S.pendingTpl){const l=tplList().slice();for(const t of S.pendingTpl){if(t&&t.name){const i=l.findIndex(x=>x.name===t.name);if(i>=0)l[i]=t;else l.push(t)}}S.prefs.templates=l;S.pendingTpl=null;await savePrefs()}
   S.pendingImport=null;p.innerHTML=`<div>导入完成：${ok} 件${fail?`，${fail} 件失败`:""}。</div>`;setTimeout(()=>{p.hidden=true},4000);
 }
 
 render();
 })();
 </script>
+
 
 </body>
 </html>
